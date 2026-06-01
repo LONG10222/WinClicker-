@@ -57,6 +57,31 @@ dotnet publish -c Release -r win-x64 --self-contained false /p:PublishSingleFile
 bin\Release\net10.0-windows\win-x64\publish\WinClicker.exe
 ```
 
+## Linux/macOS 版本
+
+主程序 `WinClicker` 是 Windows WinForms 程序，不能原样运行在 Linux/macOS。仓库内提供了命令行伴随版本 `CrossClicker`，用于 Linux/macOS 的标准输入自动化。
+
+`CrossClicker` 支持：
+
+- Linux x64：X11 + XTest。
+- macOS x64：Intel Mac。
+- macOS arm64：Apple Silicon。
+
+示例：
+
+```bash
+./crossclicker --mouse left --interval 100 --hold 30 --duration 0
+./crossclicker --key space --interval 1000 --hold 50 --duration 60
+```
+
+Linux 需要 X11/XTest：
+
+```bash
+sudo apt install libx11-6 libxtst6
+```
+
+macOS 需要在系统设置中授予 Accessibility 权限。
+
 ## 项目结构
 
 - `Form1.cs`：主界面和运行控制。
@@ -67,6 +92,7 @@ bin\Release\net10.0-windows\win-x64\publish\WinClicker.exe
 - `Models.cs`：配置、动作和显示模型。
 - `SettingsStore.cs`：配置读写。
 - `app.manifest`：管理员权限启动清单。
+- `CrossClicker/`：Linux/macOS 命令行伴随版本。
 
 ## 限制
 
