@@ -88,37 +88,90 @@ internal sealed class ClickerEngine
         var focus = NativeMethods.GetForegroundTargetInfo();
         var cursor = NativeMethods.GetCursorScreenPoint();
 
-        if (action.Kind == ClickActionKind.MouseClick)
+        var releases = new Stack<Func<InputSendResult>>();
+        var results = new List<InputSendResult>();
+        Exception? interruptedBy = null;
+
+        bool Press(Func<InputSendResult> down, Func<InputSendResult> up)
         {
-            if (background)
+            token.ThrowIfCancellationRequested();
+            var result = down();
+            results.Add(result);
+            if (result.Success)
             {
-                NativeMethods.PostMouse(target, action.MouseButton, buttonUp: false, settings.TargetClientX, settings.TargetClientY);
-                await Task.Delay(holdMs, token).ConfigureAwait(false);
-                NativeMethods.PostMouse(target, action.MouseButton, buttonUp: true, settings.TargetClientX, settings.TargetClientY);
-                return CreateBackgroundInputEvent(settings, action, focus);
+                releases.Push(up);
             }
 
-            var down = NativeMethods.SendMouse(action.MouseButton, buttonUp: false);
-            await Task.Delay(holdMs, token).ConfigureAwait(false);
-            var up = NativeMethods.SendMouse(action.MouseButton, buttonUp: true);
-            return CreateForegroundInputEvent(action, focus, cursor, down, up);
+            return result.Success;
         }
 
-        var modifiers = GetModifierKeys(action.Modifiers).ToList();
-        var results = new List<InputSendResult>();
-
-        foreach (var modifier in modifiers)
+        InputSendResult SendMouse(bool buttonUp)
         {
-            results.Add(SendKey(background, target, modifier, keyUp: false));
+            if (!background)
+            {
+                return NativeMethods.SendMouse(action.MouseButton, buttonUp);
+            }
+
+            NativeMethods.PostMouse(target, action.MouseButton, buttonUp, settings.TargetClientX, settings.TargetClientY);
+            return InputSendResult.Ok(1);
         }
 
-        results.Add(SendKey(background, target, action.Key, keyUp: false));
-        await Task.Delay(holdMs, token).ConfigureAwait(false);
-        results.Add(SendKey(background, target, action.Key, keyUp: true));
-
-        for (var index = modifiers.Count - 1; index >= 0; index--)
+        bool PressAction()
         {
-            results.Add(SendKey(background, target, modifiers[index], keyUp: true));
+            if (action.Kind == ClickActionKind.MouseClick)
+            {
+                return Press(() => SendMouse(false), () => SendMouse(true));
+            }
+
+            bool PressKey(Keys key) => Press(
+                () => SendKey(background, target, key, keyUp: false),
+                () => SendKey(background, target, key, keyUp: true));
+
+            return GetModifierKeys(action.Modifiers).All(PressKey) && PressKey(action.Key);
+        }
+
+        try
+        {
+            if (PressAction())
+            {
+                await Task.Delay(holdMs, token).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            interruptedBy = ex;
+            throw;
+        }
+        finally
+        {
+            var releaseErrors = new List<Exception>();
+            while (releases.TryPop(out var release))
+            {
+                try
+                {
+                    var result = release();
+                    results.Add(result);
+                    if (!result.Success)
+                    {
+                        releaseErrors.Add(new InvalidOperationException(
+                            $"松开输入失败: sent={result.SentCount}, err={result.ErrorCode}, {result.Message}"));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    releaseErrors.Add(ex);
+                }
+            }
+
+            if (releaseErrors.Count > 0)
+            {
+                if (interruptedBy is not null)
+                {
+                    releaseErrors.Insert(0, interruptedBy);
+                }
+
+                throw new AggregateException("未能释放全部已按下的输入。", releaseErrors);
+            }
         }
 
         return background

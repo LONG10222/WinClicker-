@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- CrossClicker is built as a separate project, not part of WinForms. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);CrossClicker/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);CrossClicker/**;tests/**</DefaultItemExcludes>
   </PropertyGroup>
 
 </Project>
